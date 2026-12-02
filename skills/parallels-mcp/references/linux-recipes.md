@@ -40,10 +40,12 @@
    chown parallels:parallels /home/parallels/run_cmd.sh && chmod 644 /home/parallels/run_cmd.sh
    EOF
    ```
-3. Launch `gnome-terminal` **without trailing `&`** (it communicates over D-Bus and returns right away; `&` overlaps `prlctl exec` calls), wait for `.cap_done`, and capture with `vm_capture.py`:
+3. Launch `gnome-terminal` **without trailing `&`** and include **`DBUS_SESSION_BUS_ADDRESS`** alongside `DISPLAY` and `WAYLAND_DISPLAY` (`&` overlaps `prlctl exec` calls; omitting D-Bus causes silent window-launch failures on Ubuntu GNOME/Wayland), wait for `.cap_done`, and capture with `vm_capture.py`:
    ```bash
+   USER_UID=$(prlctl exec "$VM" --current-user id -u)
    prlctl exec "$VM" pkill -u parallels -f '/home/parallels/run_[c]md.sh' || true
-   prlctl exec "$VM" --current-user env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
+   prlctl exec "$VM" --current-user env DISPLAY=:0 XDG_RUNTIME_DIR="/run/user/$USER_UID" \
+     WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_UID/bus" \
      gnome-terminal --geometry=100x26 -- bash /home/parallels/run_cmd.sh
    for i in $(seq 1 15); do
      if perl -e 'alarm 5; exec @ARGV' prlctl exec "$VM" test -f /home/parallels/.cap_done 2>/dev/null; then break; fi
@@ -53,7 +55,19 @@
    python3 scripts/vm_capture.py "$VM" tmp/raw_linux.png tmp/linux.png
    prlctl exec "$VM" pkill -u parallels -f '/home/parallels/run_[c]md.sh' || true
    ```
-   Never kill `gnome-terminal-server` or run `pkill -f` without the `[c]` bracket trick and `-u <user>`.
+   Never kill `gnome-terminal-server` or run `pkill -f` without the `[x]` bracket trick (unbracketed `pkill -f gpartedbin` inside `prlctl exec` can match the shell's own command string and exit `255`).
+
+4. **Root GUI apps on Wayland/Xwayland (`gparted`, `baobab`, Disks):**
+   Avoid `sudo -E` inside a captured terminal (it logs `sudo: ... 'E' is ignored` and leaves terminal text behind the app). Resolve the Xwayland authority cookie once and launch cleanly via `systemd-run`:
+   ```bash
+   prlctl exec "$VM" bash << 'EOF'
+   XAUTH=$(ls /run/user/1000/.mutter-Xwaylandauth.* | head -n 1)
+   systemd-run --unit=gui-app --setenv=DISPLAY=:0 --setenv=XAUTHORITY="$XAUTH" \
+     --setenv=XDG_RUNTIME_DIR=/run/user/1000 gparted /dev/sdb
+   EOF
+   # capture screen cleanly, then stop:
+   prlctl exec "$VM" systemctl stop gui-app || pkill -f '[g]partedbin' || true
+   ```
 
 ## 3. Background daemons and OS-specific gotchas
 
@@ -66,3 +80,5 @@
 - **Ubuntu Netplan + `systemd-networkd` vs `NetworkManager` DNS:** Check `ls -la /etc/netplan/` because Netplan merges every `.yaml` file (a leftover `00-installer-config.yaml` with `enp0s5` or `dhcp4: true` overrides or warns). If `resolvectl status eth0` stays on DHCP DNS (`10.211.55.1`) after updating `01-netcfg.yaml`, stop conflicting renderers and clear leases inside `bash << 'EOF'` before `netplan apply`.
 - **Ubuntu 24.04/26.04 SSH (`ssh.socket`):** OpenSSH uses socket activation; disabling `ssh.service` alone leaves port 22 listening. Run `systemctl disable --now ssh.socket ssh.service`.
 - **Config key overrides (`/etc/security/pwquality.conf`, `/etc/login.defs`):** Edit or comment out pre-existing keys in place rather than appending duplicate lines at EOF.
+- **Check network reachability before repeating `apt-get install`:** Probe `curl -sI --max-time 3 http://archive.ubuntu.com` first instead of retrying 45 s `apt` timeouts on an offline VM.
+- **Disk and `/etc/fstab` hygiene across storage labs:** Check `lsblk -f` and comment out stale test-disk UUIDs from earlier runs before adding new virtual disks or rebooting (prevents orphaned mount failures and drive-letter bloat `/dev/sdb`..`sde`).

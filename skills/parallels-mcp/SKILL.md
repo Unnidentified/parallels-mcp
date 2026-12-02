@@ -42,8 +42,9 @@ This skill drives Parallels Desktop VMs cleanly via the bundled **`pdfm-mcp`** M
    - macOS does not ship `timeout(1)`. Wrap uncertain/initial `prlctl exec` probes with `perl -e 'alarm 10; exec @ARGV' prlctl exec ...`.
    - Serialize `prlctl exec` calls per VM; overlapping calls fail with `PrlJob_GetRetCode: Invalid argument`.
 3. **Linux command framing:**
-   - Never run multi-statement commands as `prlctl exec "$VM" bash -c "cmd1; cmd2"`: Parallels can split on `;` and execute truncated commands (e.g., running bare `id` as `root` instead of `id <user>`). Always stream scripts via `prlctl exec "$VM" bash << 'EOF'`.
-   - Plain `prlctl exec "$VM"` runs as **root**; `--current-user` runs as the desktop user (needed for GUI/Wayland with `DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/<uid> WAYLAND_DISPLAY=wayland-0`).
+   - Never run multi-statement commands as `prlctl exec "$VM" bash -c "cmd1; cmd2"`: Parallels can split on `;` and execute truncated commands (e.g., running bare `id` as `root` instead of `id <user>`). Always stream scripts via `prlctl exec "$VM" bash << 'EOF'`, and always bracket `pkill -f '[p]attern'` so `prlctl exec` does not kill its own shell with `exit 255`.
+   - Plain `prlctl exec "$VM"` runs as **root**; `--current-user` runs as the desktop user (needed for GUI/Wayland with `DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/<uid> WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/<uid>/bus`).
+   - Test apt/network reachability in <=3 s (`curl -sI --max-time 3 http://archive.ubuntu.com`) before retrying `apt-get install`, and inspect `lsblk -f` / stale `/etc/fstab` UUIDs before adding or rebooting with new virtual disks.
 4. **Windows command & capture rules:**
    - Plain `prlctl exec` (or `elevated=true` in MCP) runs in **Session 0 (`SYSTEM`)**; `--current-user` (or default MCP `parallels_vm_exec`) lands in the interactive desktop session.
    - Never pass nested double quotes through inline `powershell -Command '...'` over `prlctl exec` (inner `"` are stripped).

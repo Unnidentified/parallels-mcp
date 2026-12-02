@@ -28,6 +28,18 @@ sleep 3 && python3 scripts/vm_capture.py "$VM" tmp/raw_win.png tmp/win.png
 prlctl exec "$VM" cmd /c "taskkill /IM powershell.exe /F 2>nul & exit /b 0"
 ```
 
+For `.bat` / `.cmd` scripts (classic `cmd.exe` captures), use the same single-call stdin writer instead of a chunked `B64` `cmd /c echo` loop, normalizing line endings to CRLF:
+
+```bash
+B_ENC=$(python3 -c 'import base64; print(base64.b64encode("[IO.File]::WriteAllText((Join-Path $env:USERPROFILE \"run_win.bat\"), ([Console]::In.ReadToEnd() -replace \"\\r?\\n\",\"\\r\\n\"))".encode("utf-16le")).decode())')
+cat << 'BAT' | perl -e 'alarm 15; exec @ARGV' prlctl exec "$VM" --current-user powershell -NoProfile -WindowStyle Hidden -EncodedCommand "$B_ENC"
+@echo off
+cls
+echo C:\^> where notepad
+where notepad
+BAT
+```
+
 ## 3. Windows capture and admin pitfalls
 
 - **Use `scripts/win_capture.py` / `scripts/vm_capture.py` for saved PNGs:** On Apple Silicon Macs, `prlctl capture` on an unfocused or idle-dimmed Windows VM frequently returns all-black frames or partial black bottom scanlines from Metal/DWM compositing. In-guest `CopyFromScreen` captures crisp HiDPI output regardless of host window focus.
