@@ -33,7 +33,7 @@ This skill drives Parallels Desktop VMs cleanly via the bundled **`pdfm-mcp`** M
 | Read screen text / find UI element coordinates | `parallels_vm_observe` | Built-in local Apple Vision OCR (`text`, `changes`, `find`) |
 | Multi-step UI/wait automation | `parallels_vm_sequence` | Runs up to 50 steps with `settled`/`changed` image waits |
 | Save clean cropped terminal PNG on disk | `scripts/vm_capture.py` | Handles Windows HiDPI `CopyFromScreen` + dark-wallpaper cropping + retries |
-| Power, snapshots, devices, cloning, reclaim | `parallels_vm_*` tools (or `prlctl`) | Snapshot safety checks & clean argument validation |
+| Power, snapshots, devices, cloning, reclaim | `parallels_vm_*` tools (or `prlctl` / `prl_disk_tool`) | Snapshot safety checks, `--expanding` disk creation & compaction |
 
 ## 3. Non-negotiable operational rules
 
@@ -42,13 +42,14 @@ This skill drives Parallels Desktop VMs cleanly via the bundled **`pdfm-mcp`** M
    - macOS does not ship `timeout(1)`. Wrap uncertain/initial `prlctl exec` probes with `perl -e 'alarm 10; exec @ARGV' prlctl exec ...`.
    - Serialize `prlctl exec` calls per VM; overlapping calls fail with `PrlJob_GetRetCode: Invalid argument`.
 3. **Linux command framing:**
-   - Never run multi-statement commands as `prlctl exec "$VM" bash -c "cmd1; cmd2"`: Parallels can split on `;` and execute truncated commands (e.g., running bare `id` as `root` instead of `id <user>`). Always stream scripts via `prlctl exec "$VM" bash << 'EOF'`, and always bracket `pkill -f '[p]attern'` so `prlctl exec` does not kill its own shell with `exit 255`.
+   - Never run multi-statement commands as `prlctl exec "$VM" bash -c "cmd1; cmd2"`: Parallels can split on `;` and execute truncated commands (e.g., running bare `id` as `root` instead of `id <user>`). Always stream scripts via `prlctl exec "$VM" bash << 'EOF'`, pass **one pattern per `pkill`** call, and always bracket `pkill -f '[p]attern'` so `prlctl exec` does not kill its own shell with `exit 255`.
    - Plain `prlctl exec "$VM"` runs as **root**; `--current-user` runs as the desktop user (needed for GUI/Wayland with `DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/<uid> WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/<uid>/bus`).
-   - Test apt/network reachability in <=3 s (`curl -sI --max-time 3 http://archive.ubuntu.com`) before retrying `apt-get install`, and inspect `lsblk -f` / stale `/etc/fstab` UUIDs before adding or rebooting with new virtual disks.
+   - Test apt/network reachability in <=3 s (`curl -sI --max-time 3 http://archive.ubuntu.com`) before retrying `apt-get install`, and inspect `lsblk -f` / stale `/etc/fstab` UUIDs before adding or rebooting with new virtual disks. If `prlctl set "$VM" --device-add hdd` fails due to saturated/snapshot-locked slots, create with `prl_disk_tool create --hdd ... --size <MB>M --expanding` and attach to a disconnected slot via `--device-set hddN --connect`. Always wait for `prlctl stop` to finish before quitting Parallels Desktop.
 4. **Windows command & capture rules:**
    - Plain `prlctl exec` (or `elevated=true` in MCP) runs in **Session 0 (`SYSTEM`)**; `--current-user` (or default MCP `parallels_vm_exec`) lands in the interactive desktop session.
-   - Never pass nested double quotes through inline `powershell -Command '...'` over `prlctl exec` (inner `"` are stripped).
+   - Never pass nested double quotes through inline `powershell -Command '...'` over `prlctl exec` (inner `"` are stripped). Set `$ProgressPreference = 'SilentlyContinue'` in `.ps1` scripts to avoid `#< CLIXML` noise.
    - Never double-base64 large `.ps1` payloads inside `-EncodedCommand` (~3.55x bloat hits Parallels `PrlVmGuest_RunProgram` limits). Stream the `.ps1` file over stdin into a ~244-char `-EncodedCommand` writer (see `references/windows-recipes.md`).
+   - Do not use `Start-Process -Credential` (`exit 255`) or `schtasks /RU <new_user>` (*Batch logon* error) to test NTFS permissions/quotas as a local non-admin user; use P/Invoke `LogonUser` + `WindowsIdentity.RunImpersonated` in Session 0 (see `references/windows-recipes.md`).
 5. **Reliable screenshots:**
    - For direct model vision inspection or UI waiting, `parallels_vm_capture` and `parallels_vm_observe` work directly via MCP.
    - When saving cropped terminal screenshots to files on disk, always use `scripts/vm_capture.py "<VM>" raw.png out.png`. On ARM64 Macs, `prlctl capture` on unfocused Windows VMs often yields black/partial-scanline frames; `vm_capture.py` uses in-guest HiDPI `CopyFromScreen` (`win_capture.py`) on Windows and auto-detects terminal bounds ignoring dark wallpapers (`crop_capture.py --window`).

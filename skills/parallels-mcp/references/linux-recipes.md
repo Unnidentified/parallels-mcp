@@ -55,7 +55,7 @@
    python3 scripts/vm_capture.py "$VM" tmp/raw_linux.png tmp/linux.png
    prlctl exec "$VM" pkill -u parallels -f '/home/parallels/run_[c]md.sh' || true
    ```
-   Never kill `gnome-terminal-server` or run `pkill -f` without the `[x]` bracket trick (unbracketed `pkill -f gpartedbin` inside `prlctl exec` can match the shell's own command string and exit `255`).
+   Never kill `gnome-terminal-server` or run `pkill -f` without the `[x]` bracket trick (unbracketed `pkill -f gpartedbin` inside `prlctl exec` can match the shell's own command string and exit `255`), and pass **only one pattern per `pkill` invocation** (`pkill: only one pattern can be provided`). For timed terminal screenshots, set `TIMEFORMAT='real %3Rs'` so `time` prints on one compact line instead of three.
 
 4. **Root GUI apps on Wayland/Xwayland (`gparted`, `baobab`, Disks):**
    Avoid `sudo -E` inside a captured terminal (it logs `sudo: ... 'E' is ignored` and leaves terminal text behind the app). Resolve the Xwayland authority cookie once and launch cleanly via `systemd-run`:
@@ -82,3 +82,5 @@
 - **Config key overrides (`/etc/security/pwquality.conf`, `/etc/login.defs`):** Edit or comment out pre-existing keys in place rather than appending duplicate lines at EOF.
 - **Check network reachability before repeating `apt-get install`:** Probe `curl -sI --max-time 3 http://archive.ubuntu.com` first instead of retrying 45 s `apt` timeouts on an offline VM.
 - **Disk and `/etc/fstab` hygiene across storage labs:** Check `lsblk -f` and comment out stale test-disk UUIDs from earlier runs before adding new virtual disks or rebooting (prevents orphaned mount failures and drive-letter bloat `/dev/sdb`..`sde`).
+- **Virtual disk add failures & snapshot-locked slots:** If `prlctl set "$VM" --device-add hdd` fails (`Failed to create the device: Operation failed`) or `--device-del` fails because snapshots reference the slot, inspect `prlctl list -i "$VM" | grep -E "hdd|cdrom"`, create a new expanding image with `prl_disk_tool create --hdd "<pvm>/harddiskN.hdd" --size <MB>M --expanding` (flag is `--expanding`, not `--type expand`), and connect it to an unused `hddN` slot via `prlctl set "$VM" --device-set hddN --image "<pvm>/harddiskN.hdd" --connect`.
+- **Stopping VMs & reclaiming Linux `.pvm` disk space:** Wait for `prlctl stop "$VM"` (60–90+ s on Ubuntu) before checking `pgrep -lf "Parallels Desktop"` or running `osascript -e 'quit app "Parallels Desktop"'`. To reclaim host disk space, delete old snapshots (`prlctl snapshot-delete`), remove extra disks and stale `/etc/fstab` lines, clean and trim inside the guest (`apt-get clean && apt-get autoremove -y -qq && journalctl --vacuum-time=1d && fstrim -av`), shut down cleanly (`prlctl stop`), and run `prl_disk_tool compact --hdd "<pvm>/harddisk1.hdd"`.
