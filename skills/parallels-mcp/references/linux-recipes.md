@@ -2,12 +2,12 @@
 
 ## 1. Execution fundamentals
 
-- **Check VM power state first:** run `prlctl list -a` (or `parallels_search_vms`) before `prlctl exec` (`PRL_ERR_IO_STOPPED` means the VM is suspended).
+- **Check VM power state first:** run `prlctl list -a` (or `parallels_search_vms`) before `prlctl exec` (`PRL_ERR_IO_STOPPED` means the VM is suspended). Remember `prlctl set "$VM" --device-add hdd` requires the VM to be `stopped` (not `suspended`), and MCP `parallels_vm_exec` expects `vm_id` (not `vm`).
 - **Avoid full `apt-get upgrade` mid-GUI-session unless needed:** upgrading `systemd`, `dbus`, or `gnome-terminal` mid-session breaks `gnome-terminal` window spawning until reboot (`prlctl restart "$VM"`, then wait for auto-login; or fall back to `xfce4-terminal`).
 - **Root vs desktop session:** `prlctl exec "$VM" ...` (or MCP `elevated=true`) runs as **root**. `prlctl exec "$VM" --current-user ...` (or default MCP `parallels_vm_exec`) runs as the active GUI user.
 - **Always use `bash << 'EOF'` for multi-command probes:** Never run `prlctl exec "$VM" bash -c "cmd1; cmd2"`; Parallels argv splitting can cut at `;` and run truncated commands (for instance running bare `id` as `root` instead of `id <user>`).
 - **Guard probes with Perl alarm on macOS:** macOS has no native `timeout(1)`. Wrap potentially hanging probes with `perl -e 'alarm 10; exec @ARGV' prlctl exec ...` and avoid firing overlapping `prlctl exec` calls at the same VM (`PrlJob_GetRetCode: Invalid argument`).
-- **Wait after boot or reboot:** Poll until both Parallels Tools and desktop login are ready before touching GUI apps or `gsettings`:
+- **Wait after boot or reboot:** Poll until both Parallels Tools and desktop login are ready before touching GUI apps, `gsettings`, or MCP `parallels_vm_exec` (calling `parallels_vm_exec` mid-reboot hangs for 3m0s `context deadline exceeded`):
   ```bash
   until perl -e 'alarm 5; exec @ARGV' prlctl exec "$VM" --current-user whoami >/dev/null 2>&1; do sleep 2; done
   ```
@@ -55,7 +55,7 @@
    python3 scripts/vm_capture.py "$VM" tmp/raw_linux.png tmp/linux.png
    prlctl exec "$VM" pkill -u parallels -f '/home/parallels/run_[c]md.sh' || true
    ```
-   Never kill `gnome-terminal-server` or run `pkill -f` without the `[x]` bracket trick (unbracketed `pkill -f gpartedbin` inside `prlctl exec` can match the shell's own command string and exit `255`), and pass **only one pattern per `pkill` invocation** (`pkill: only one pattern can be provided`). For timed terminal screenshots, set `TIMEFORMAT='real %3Rs'` so `time` prints on one compact line instead of three.
+   Never kill `gnome-terminal-server` or run `pkill -f` without the `[x]` bracket trick (unbracketed `pkill -f gpartedbin` inside `prlctl exec` can match the shell's own command string and exit `255`), and pass **only one pattern per `pkill` invocation** (`pkill: only one pattern can be provided`). For timed terminal screenshots, set `TIMEFORMAT='real %3Rs'` so `time` prints on one compact line instead of three. If output exceeds 22 lines (`getfacl`, long listings), use `--geometry=105x36` or split across captures so top commands do not scroll off, and never replace scripted launches with `parallels_vm_type("clear; ...")` + manual `im.crop(...)` boxes (clipped edges, missing commands).
 
 4. **Root GUI apps on Wayland/Xwayland (`gparted`, `baobab`, Disks):**
    Avoid `sudo -E` inside a captured terminal (it logs `sudo: ... 'E' is ignored` and leaves terminal text behind the app). Resolve the Xwayland authority cookie once and launch cleanly via `systemd-run`:

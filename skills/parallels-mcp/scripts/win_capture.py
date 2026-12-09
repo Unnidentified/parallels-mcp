@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 PS_CAPTURE = r"""
+$ProgressPreference = 'SilentlyContinue'
 $d = Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern int GetSystemMetrics(int n);' -Name D -PassThru
 $d::SetProcessDPIAware() | Out-Null
 $w = $d::GetSystemMetrics(0)

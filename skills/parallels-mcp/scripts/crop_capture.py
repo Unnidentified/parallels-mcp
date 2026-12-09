@@ -21,8 +21,8 @@ except Exception:
     sys.exit(1)
 
 
-def has_black_bottom(im, min_frac=0.06):
-    """Detect half-drawn Parallels captures whose bottom band is pure #000000."""
+def black_bottom_start(im, min_frac=0.05):
+    """Return (black_rows, start_y) for pure #000000 bands at the bottom of a capture."""
     w, h = im.size
     px = im.load()
     black_rows = 0
@@ -31,7 +31,13 @@ def has_black_bottom(im, min_frac=0.06):
             black_rows += 1
         else:
             break
-    return black_rows >= int(h * min_frac)
+    return black_rows, h - black_rows
+
+
+def has_black_bottom(im, min_frac=0.06):
+    """Detect half-drawn Parallels captures whose bottom band is pure #000000."""
+    black_rows, _ = black_bottom_start(im, min_frac=min_frac)
+    return black_rows >= int(im.size[1] * min_frac)
 
 
 def box_uniformity(im, box, bg, tol=8):
@@ -72,7 +78,7 @@ def _box_for_bg(im, px, w, h, bg, tol):
     col_frac = [sum(1 for y in ys if match(px[x, y])) / len(ys) for x in range(w)]
     best_x, cur = (0, 0), None
     for x, f in enumerate(col_frac):
-        if f >= 0.35:
+        if f >= 0.55:
             cur = x if cur is None else cur
         elif cur is not None:
             if x - cur > best_x[1] - best_x[0]:
@@ -137,6 +143,12 @@ def main():
                   % (args.src, bg, box, unif), file=sys.stderr)
             if not args.allow_empty:
                 sys.exit(2)
+        black_rows, black_y0 = black_bottom_start(im, min_frac=0.05)
+        if black_rows >= int(im.size[1] * 0.05) and black_y0 <= box[3] + 8:
+            print("error: terminal window in %s clipped by solid black band at y=%d (partial VM redraw)"
+                  % (args.src, black_y0), file=sys.stderr)
+            if not args.allow_empty:
+                sys.exit(2)
         im = im.crop(box)
         if has_black_bottom(im, min_frac=0.10):
             print("error: terminal window in %s has solid black band (partial VM redraw)" % args.src,
@@ -148,7 +160,7 @@ def main():
     if bg is not None:
         px = im.load()
         rows = []
-        for y in range(6, max(6, h - 6)):
+        for y in range(2, max(2, h - 2)):
             fg = 0
             for x in range(8, max(8, w - 20), 2):
                 c = px[x, y]
