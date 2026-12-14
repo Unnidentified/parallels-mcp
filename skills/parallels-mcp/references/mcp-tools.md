@@ -28,7 +28,7 @@ Prefer `parallels_search_vms` over `parallels_list_vms` when locating a VM.
 
 | Tool | When to use | Limits and notes |
 | --- | --- | --- |
-| `parallels_vm_exec` | Quick synchronous guest command | Max `command` 4096 chars, 5 min timeout. Splits argv (no shell started; use `sh -c "..."`, `cmd /c "..."`, or `powershell -NoProfile -Command "..."`). Defaults to logged-in user; `elevated=true` runs as root/`SYSTEM`. Inline `--long-options` inside `sh -c "..."` were observed being lost (`mdadm --create` answering Usage); for `--options`, `;`, or pipes, stream a script over stdin or type in the guest terminal instead. |
+| `parallels_vm_exec` | Quick synchronous guest command | Max `command` 4096 chars, 5 min timeout. Splits argv (`cmd /c "..."` or `powershell -NoProfile -Command "..."` on Windows; **do not** wrap Linux commands in `sh -c "..."`, because guest shell evaluation drops inner quotes and strips all args from the first command before `;`/`&&`/`|` — run single commands directly without `sh -c`, or use `prlctl exec "$VM" bash << 'EOF'` for compound Linux scripts). Defaults to logged-in user; `elevated=true` runs as `root`/`SYSTEM` (no `sudo` needed). |
 | `parallels_vm_exec_start` | Builds, package installs, long tasks | `timeout_seconds` default 1800, max 14400. Max 4 concurrent jobs per VM. |
 | `parallels_vm_exec_result` | Poll async job output | `stdout_offset` / `stderr_offset` (256 KB slice per call; retains up to 4 MB stdout / 1 MB stderr); `wait_ms` up to 30000. |
 | `parallels_vm_exec_cancel` | Kill background `prlctl` process | `job_id` |
