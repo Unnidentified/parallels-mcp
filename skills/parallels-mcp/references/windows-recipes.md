@@ -5,7 +5,7 @@
 - **Interactive session vs Session 0:**
   - `prlctl exec "$VM" --current-user ...` (or default MCP `parallels_vm_exec`) runs inside the logged-in user's desktop session. Always use `--current-user` when opening visible windows or capturing the screen.
   - Plain `prlctl exec "$VM" ...` (or MCP `elevated=true`) runs in Session 0 (`SYSTEM`). Nothing started there is visible on desktop, and scheduled tasks created as `SYSTEM` may return `ERROR: Access is denied` when queried by `--current-user`.
-- **Do not pass nested quotes through inline `-Command '...'`:** `prlctl exec` strips inner double quotes (turning `"Ethernet"` into bareword `Ethernet`).
+- **Do not pass nested quotes through inline `-Command '...'` (`Rename-Computer`, `icacls`):** `prlctl exec` strips inner double/single quotes (`"Ethernet"` becomes bareword `Ethernet`; `Rename-Computer -NewName 'HOST' -Force -Restart` exited `255` with `PrlJob_GetResult: Invalid argument`). Stream `.ps1` over stdin via `$W_ENC`, or pass unquoted simple names (`Rename-Computer -NewName HOST -Force; Restart-Computer -Force`) and wait with `vm_isolate.py wait-ready` afterwards.
 - **Do not double-base64 large scripts inside `-EncodedCommand`:** Embedding a base64 payload inside a UTF-16LE base64 launcher expands size ~3.55x and silently exceeds Parallels `PrlVmGuest_RunProgram` limits.
 
 ## 2. Single-call `.ps1` streaming + clean visible terminal capture

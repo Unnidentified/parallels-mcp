@@ -9,6 +9,7 @@ the frame is black, half-drawn, or missing a terminal window.
 Usage:
     python3 vm_capture.py "Ubuntu 26.04 ARM64" fig/raw_fig1.png fig/fig1.png
     python3 vm_capture.py "Windows 11" fig/raw_fig2.png fig/fig2.png --attempts 4
+    python3 vm_capture.py "Ubuntu Partner" fig/raw_fig1.png fig/fig1.png --forbid-vm "Ubuntu 26.04 ARM64"
 """
 import argparse
 import os
@@ -19,13 +20,17 @@ import time
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-def detect_os(vm):
+def inspect_vm(vm):
     res = subprocess.run(["prlctl", "list", "-i", vm], capture_output=True, text=True)
+    name = vm
+    os_kind = "linux"
     for line in res.stdout.splitlines():
-        if line.startswith("OS:"):
+        if line.startswith("Name:"):
+            name = line.split(":", 1)[1].strip()
+        elif line.startswith("OS:"):
             val = line.split(":", 1)[1].strip().lower()
-            return "windows" if val.startswith("win") else "linux"
-    return "linux"
+            os_kind = "windows" if val.startswith("win") else "linux"
+    return name, os_kind
 
 
 def capture_once(vm, raw_path, os_kind, wake=False):
@@ -63,9 +68,18 @@ def main():
     ap.add_argument("--attempts", type=int, default=5)
     ap.add_argument("--delay", type=float, default=2.0)
     ap.add_argument("--pad", type=int, default=18)
+    ap.add_argument("--forbid-vm", action="append", default=[],
+                    help="refuse to capture if target VM name/UUID matches (repeatable isolation guard)")
     args = ap.parse_args()
 
-    os_kind = detect_os(args.vm) if args.os == "auto" else args.os
+    resolved_name, detected_os = inspect_vm(args.vm)
+    forbid = {f.strip().lower() for f in args.forbid_vm}
+    if args.vm.strip().lower() in forbid or resolved_name.strip().lower() in forbid:
+        sys.stderr.write("vm_capture.py: refusing to capture forbidden VM %r (resolved %r)\n"
+                         % (args.vm, resolved_name))
+        return 2
+
+    os_kind = detected_os if args.os == "auto" else args.os
     os.makedirs(os.path.dirname(os.path.abspath(args.raw_out)), exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(args.crop_out)), exist_ok=True)
     crop_py = os.path.join(SCRIPTS_DIR, "crop_capture.py")
