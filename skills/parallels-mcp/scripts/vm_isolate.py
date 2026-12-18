@@ -67,12 +67,33 @@ def cmd_ensure(args):
         if not base:
             sys.stderr.write("error: base VM %r not found\n" % args.base_vm)
             return 1
-        if base["state"] == "running" and not args.snapshot_id:
-            sys.stderr.write(
-                "error: base VM %r is running; stop/suspend it or pass --snapshot-id before linked clone\n"
-                % args.base_vm
-            )
-            return 2
+        if base["state"] != "stopped" and not args.snapshot_id:
+            if not args.shutdown_base:
+                sys.stderr.write(
+                    "error: base VM %r is %s; linked cloning without --snapshot-id requires it to be stopped "
+                    "(shut down base cleanly or pass --shutdown-base)\n"
+                    % (args.base_vm, base["state"])
+                )
+                return 2
+            if base["state"] in ("suspended", "paused"):
+                r = subprocess.run(["prlctl", "resume", base["name"]], capture_output=True, text=True)
+                if r.returncode != 0:
+                    sys.stderr.write(r.stderr or r.stdout or "prlctl resume failed\n")
+                    return r.returncode or 1
+                wait_ready(base["name"], timeout=args.timeout, poll=args.poll)
+            r = subprocess.run(["prlctl", "stop", base["name"]], capture_output=True, text=True)
+            if r.returncode != 0:
+                sys.stderr.write(r.stderr or r.stdout or "prlctl stop failed\n")
+                return r.returncode or 1
+            deadline = time.monotonic() + max(args.timeout, 120)
+            while time.monotonic() < deadline:
+                cur = find_vm(list_vms(), base["name"])
+                if cur and cur["state"] == "stopped":
+                    break
+                time.sleep(2.0)
+            else:
+                sys.stderr.write("error: base VM %r did not reach stopped state before clone\n" % args.base_vm)
+                return 1
         cmd = ["prlctl", "clone", base["name"], "--name", args.clone_vm, "--linked"]
         if args.snapshot_id:
             cmd += ["--id", args.snapshot_id]
@@ -144,6 +165,8 @@ def main():
     p_en.add_argument("clone_vm")
     p_en.add_argument("--snapshot-id", help="clone from specific base snapshot UUID")
     p_en.add_argument("--start", action="store_true", help="start/resume clone and wait for desktop readiness")
+    p_en.add_argument("--shutdown-base", action="store_true",
+                      help="cleanly resume/stop a running or suspended base VM so --linked clone can proceed")
     p_en.add_argument("--timeout", type=int, default=90)
     p_en.add_argument("--poll", type=float, default=2.0)
 
